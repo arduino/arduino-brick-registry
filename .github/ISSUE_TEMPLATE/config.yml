@@ -1,0 +1,9 @@
+# GitHub always lists the issue forms (in filename order: submit-brick.yml,
+# then withdraw-brick.yml) before the contact links, so the guide cannot be
+# the first entry of the chooser. The submit form description points to it
+# instead. Keep the form filenames: release notes link template=submit-brick.yml.
+blank_issues_enabled: false
+contact_links:
+  - name: How to publish a brick
+    url: https://github.com/arduino/arduino-brick-registry/blob/main/README.md
+    about: How to share a custom brick. Read it before opening the form

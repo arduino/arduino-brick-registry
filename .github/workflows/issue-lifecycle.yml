@@ -1,0 +1,129 @@
+# SPDX-FileCopyrightText: Copyright (C) Arduino s.r.l. and/or its affiliated companies
+#
+# SPDX-License-Identifier: MPL-2.0
+
+# What happens to a submission or withdrawal issue after the bot processed it
+# (submit.yml and withdraw.yml act once, when it is opened): editing it has no
+# effect and the editor is told so; reopening it closes it again; closing it
+# closes its pull request. linked-issue.yml is the reverse of the last one.
+name: Issue lifecycle
+
+on:
+  issues:
+    types: [edited, reopened, closed]
+
+permissions: {} # none for GITHUB_TOKEN: the bot uses the App token
+
+# The group of the issue is the one of submit.yml or withdraw.yml: closing an
+# issue cancels the run that is still processing it. An event the bot App
+# raises itself (it edits the title of the issue, it closes a rejected one)
+# gets a group of its own: in the group of the issue it would cancel the run
+# that raised it.
+concurrency:
+  group: ${{ contains(github.event.issue.labels.*.name, 'withdrawal') && 'withdrawal' || 'submission' }}-${{ github.event.issue.number }}${{ github.event.sender.type == 'Bot' && format('-bot-{0}', github.run_id) || '' }}
+  cancel-in-progress: true
+
+env:
+  ISSUE: ${{ github.event.issue.number }}
+  # what the issue asks for: also the word the messages use
+  KIND: ${{ contains(github.event.issue.labels.*.name, 'withdrawal') && 'withdrawal' || 'submission' }}
+
+jobs:
+  # An edited issue is not re-processed: the bot acts once per issue and the
+  # pull request already reflects what it read. The editor is told so. Edits
+  # made by the bot itself (title, note) are ignored: their sender is the App.
+  edited:
+    if: >
+      github.event.action == 'edited' && github.event.sender.type != 'Bot' && github.event.issue.state == 'open' &&
+      (contains(github.event.issue.labels.*.name, 'submission') || contains(github.event.issue.labels.*.name, 'withdrawal'))
+    runs-on: ubuntu-latest
+    env:
+      EDITOR: ${{ github.event.sender.login }}
+      CHANGED_TITLE: ${{ github.event.changes.title != null }}
+      CHANGED_BODY: ${{ github.event.changes.body != null }}
+    steps:
+      - name: Mint the bot App token
+        id: app
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.BOT_APP_CLIENT_ID }}
+          private-key: ${{ secrets.BOT_APP_PRIVATE_KEY }}
+          permission-issues: write
+
+      - name: Use the bot token
+        env:
+          BOT_TOKEN: ${{ steps.app.outputs.token }}
+        run: echo "GH_TOKEN=$BOT_TOKEN" >> "$GITHUB_ENV"
+
+      - name: Tell the editor the change has no effect
+        run: |
+          what="the title and the body"
+          [ "$CHANGED_TITLE" = "true" ] && [ "$CHANGED_BODY" != "true" ] && what="the title"
+          [ "$CHANGED_BODY" = "true" ] && [ "$CHANGED_TITLE" != "true" ] && what="the body"
+          gh issue comment "$ISSUE" --repo "$GITHUB_REPOSITORY" --body "$(printf 'ℹ️ @%s you edited %s of this issue. **The edit has no effect**: the bot acts once per issue and the pull request reflects what it read when the issue was opened. To change the %s, close this issue (its pull request closes with it) and open a new one with the form.' "$EDITOR" "$what" "$KIND")"
+
+  # A reopened issue is not processed: its body may have been edited while it
+  # was closed, and the bot acts once per issue. It is closed again with the
+  # mandatory path: a new issue.
+  reopened:
+    if: >
+      github.event.action == 'reopened' &&
+      (contains(github.event.issue.labels.*.name, 'submission') || contains(github.event.issue.labels.*.name, 'withdrawal'))
+    runs-on: ubuntu-latest
+    env:
+      REOPENER: ${{ github.event.sender.login }}
+    steps:
+      - name: Mint the bot App token
+        id: app
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.BOT_APP_CLIENT_ID }}
+          private-key: ${{ secrets.BOT_APP_PRIVATE_KEY }}
+          permission-issues: write
+
+      - name: Use the bot token
+        env:
+          BOT_TOKEN: ${{ steps.app.outputs.token }}
+        run: echo "GH_TOKEN=$BOT_TOKEN" >> "$GITHUB_ENV"
+
+      - name: Close the reopened issue
+        run: |
+          verb=submit
+          [ "$KIND" = "withdrawal" ] && verb=withdraw
+          gh issue comment "$ISSUE" --repo "$GITHUB_REPOSITORY" --body "$(printf '🔒 **Reopened issues are not processed.** @%s, the bot acts once per issue and this one was already closed, so it is closed again. To %s again, open a new issue with the form: it is the only way to start a new %s.' "$REOPENER" "$verb" "$KIND")"
+          gh issue close "$ISSUE" --repo "$GITHUB_REPOSITORY" --reason "not planned"
+
+  # Any closed issue, whoever closes it and whatever its labels, closes the
+  # open pull requests on its submission/<issue>-* and withdrawal/<issue>-*
+  # branches, if there are any.
+  close:
+    if: github.event.action == 'closed'
+    runs-on: ubuntu-latest
+    env:
+      CLOSER: ${{ github.event.sender.login }}
+    steps:
+      - name: Mint the bot App token
+        id: app
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.BOT_APP_CLIENT_ID }}
+          private-key: ${{ secrets.BOT_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+
+      - name: Use the bot token
+        env:
+          BOT_TOKEN: ${{ steps.app.outputs.token }}
+        run: echo "GH_TOKEN=$BOT_TOKEN" >> "$GITHUB_ENV"
+
+      - name: Close the bot pull requests
+        run: |
+          gh pr list --repo "$GITHUB_REPOSITORY" --state open --json number,headRefName --jq '.[] | "\(.number) \(.headRefName)"' > "$RUNNER_TEMP/open-prs.txt"
+          while read -r pr ref; do
+            case "$ref" in
+              "submission/$ISSUE-"*) note="submission withdrawn" ;;
+              "withdrawal/$ISSUE-"*) note="withdrawal cancelled" ;;
+              *) continue ;;
+            esac
+            gh pr close "$pr" --repo "$GITHUB_REPOSITORY" --delete-branch --comment "Issue #$ISSUE was closed by @$CLOSER: $note."
+          done < "$RUNNER_TEMP/open-prs.txt"

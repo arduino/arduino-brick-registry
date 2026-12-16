@@ -1,0 +1,41 @@
+name: Submit a brick version
+description: Share a new brick, or a new version of yours, in the brick registry
+labels: [submission]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        The link in the notes of your release fills in this form for you. First time here? Read [how to share a brick](https://github.com/arduino/arduino-brick-registry/blob/main/README.md).
+
+  - type: input
+    id: zip-url
+    attributes:
+      label: Zip URL
+      description: The zip attached to your release
+      placeholder: https://github.com/<owner>/<repo>/releases/download/<version>/<brick_name>-<version>.zip
+    validations:
+      required: true
+
+  - type: input
+    id: sha256
+    attributes:
+      label: SHA-256 of the zip
+      description: The 64 characters of the hash
+    validations:
+      required: true
+
+  - type: textarea
+    id: notes
+    attributes:
+      label: Notes for the reviewer (optional)
+      description: What changed in this version
+    validations:
+      required: false
+
+  - type: checkboxes
+    id: checklist
+    attributes:
+      label: Before you submit
+      options:
+        - label: "I acknowledge and confirm that my Brick and this submission comply with the [Arduino Brick Publishing Guide](https://github.com/arduino/arduino-brick-registry/blob/main/README.md), including its requirements regarding repository layout, `brick_config.yaml`, namespace ownership, licensing, containers, the Arduino Contributor License Agreement (to be signed when requested in this issue), and the submission rules applicable to this issue (including no edits or artifacts after opening the issue; comments are permitted). I further acknowledge that I have read, understood, and agree to the terms and conditions set forth in the [Arduino Brick Registry README](https://github.com/arduino/arduino-brick-registry/blob/main/README.md), including its disclaimers and allocation of responsibilities."
+          required: true

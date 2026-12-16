@@ -1,0 +1,126 @@
+# SPDX-FileCopyrightText: Copyright (C) Arduino s.r.l. and/or its affiliated companies
+#
+# SPDX-License-Identifier: MPL-2.0
+
+# Builds brick-index.json, the index arduino-app-cli downloads, from every
+# bricks/<namespace>/<brick_name>/manifest.yaml. It runs when a pull request of
+# the bot is merged into main: a submission/<issue>-* or withdrawal/<issue>-*
+# branch. Any other push to main, a maintainer edit of a manifest or a change
+# to this workflow or to build_index.py included, does not publish an index:
+# run the workflow by hand when that is wanted. The index is checked with the
+# rules the CLI applies when it loads it; an invalid index fails the job and is
+# not uploaded.
+#
+# The index is uploaded unsigned to S3 (BRICK_INDEX_S3_URI of the GitHub
+# environment: the INDEX_ENVIRONMENT repository variable on push, staging when
+# it is not set; the chosen one when run by hand). From there it is signed
+# and published for the boards.
+
+name: Index
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "bricks/**"
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: Where to upload the index
+        type: choice
+        options: [staging, production]
+        default: staging
+
+permissions:
+  contents: read
+
+jobs:
+  # A push to main publishes the index only when it is the merge of a pull request
+  # of the bot. The pull request is looked up from the commit, so a merge commit
+  # and a squash merge are both found; a direct push has none and is skipped.
+  merged-pr:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      publish: ${{ steps.pr.outputs.publish }}
+    steps:
+      - name: Find the pull request merged by this push
+        id: pr
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ github.sha }}
+        run: |
+          branch=$(gh api "repos/$GITHUB_REPOSITORY/commits/$SHA/pulls" \
+            --jq '[.[] | select(.merged_at != null and .base.ref == "main")][0].head.ref // ""')
+          case "$branch" in
+            submission/*|withdrawal/*) publish=true ;;
+            *) publish=false ;;
+          esac
+          echo "Merged branch: ${branch:-none}, publish the index: $publish"
+          echo "publish=$publish" >> "$GITHUB_OUTPUT"
+
+  index:
+    needs: merged-pr
+    # merged-pr is skipped on a manual run, so the job must not require its success
+    if: >-
+      !cancelled() && (github.event_name == 'workflow_dispatch'
+      || (needs.merged-pr.result == 'success' && needs.merged-pr.outputs.publish == 'true'))
+    # one index at a time per environment, the newest run wins: a manual run on
+    # staging does not cancel a production run (same expression as the job's environment).
+    # On the job, not on the workflow, so a push that publishes nothing cancels nothing.
+    concurrency:
+      group: bricks-index-${{ github.event_name == 'workflow_dispatch' && inputs.environment || vars.INDEX_ENVIRONMENT || 'staging' }}
+      cancel-in-progress: true
+    runs-on: ubuntu-latest
+    # AWS_ROLE_ARN and BRICK_INDEX_S3_URI are secrets of the environment.
+    # production only deploys from main (Settings → Environments → production → Deployment branches
+    # and tags), so a manual run from another branch cannot publish its index to the boards.
+    # A push uploads to the INDEX_ENVIRONMENT repository variable (Settings → Secrets and variables
+    # → Actions → Variables), staging when it is not set: set it to production once production has
+    # its secrets.
+    environment: ${{ github.event_name == 'workflow_dispatch' && inputs.environment || vars.INDEX_ENVIRONMENT || 'staging' }}
+    permissions:
+      contents: read
+      id-token: write # AWS OIDC
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: python -m pip install --quiet "pyyaml==6.0.2"
+
+      - name: Build and check brick-index.json
+        run: python .github/scripts/build_index.py --bricks-dir bricks --out brick-index.json
+
+      # Until the index is published for the boards, the run shows it in full:
+      # in the log of this step and, collapsed, on the summary page of the run.
+      - name: Print brick-index.json
+        run: |
+          cat brick-index.json
+          {
+            echo
+            echo "<details><summary>brick-index.json</summary>"
+            echo
+            echo '```json'
+            cat brick-index.json
+            echo '```'
+            echo
+            echo "</details>"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v6.3.2
+        with:
+          role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
+          aws-region: us-east-1
+
+      - name: Upload brick-index.json for signing
+        env:
+          BRICK_INDEX_S3_URI: ${{ secrets.BRICK_INDEX_S3_URI }}
+        run: aws s3 cp --no-progress brick-index.json "$BRICK_INDEX_S3_URI"

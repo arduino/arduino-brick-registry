@@ -1,0 +1,64 @@
+# SPDX-FileCopyrightText: Copyright (C) Arduino s.r.l. and/or its affiliated companies
+#
+# SPDX-License-Identifier: MPL-2.0
+
+# Runs when a commit status changes. When the CLA Assistant status of a bot
+# pull request (branch submission/<issue>-* or withdrawal/<issue>-*) turns
+# green, the bot confirms on the issue that the CLA is signed and the pull
+# request is ready for review. It answers only an issue where the bot asked
+# for the signature (submit.yml and withdraw.yml leave a marker in that
+# comment), once per pull request. The trigger is the status itself, the one
+# required to merge, not the comment CLA Assistant may or may not post.
+name: CLA signed
+
+on: status
+
+permissions: {} # none for GITHUB_TOKEN: the bot uses the App token
+
+jobs:
+  confirm:
+    # the context is CLA_STATUS in submit.yml and withdraw.yml
+    if: github.event.context == 'license/cla' && github.event.state == 'success'
+    runs-on: ubuntu-latest
+    env:
+      SHA: ${{ github.event.sha }}
+      # names of the branches whose history contains the commit
+      BRANCHES: ${{ toJSON(github.event.branches.*.name) }}
+    steps:
+      - name: Mint the bot App token
+        id: app
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.BOT_APP_CLIENT_ID }}
+          private-key: ${{ secrets.BOT_APP_PRIVATE_KEY }}
+          permission-issues: write
+          permission-pull-requests: read
+
+      - name: Use the bot token
+        env:
+          BOT_TOKEN: ${{ steps.app.outputs.token }}
+        run: echo "GH_TOKEN=$BOT_TOKEN" >> "$GITHUB_ENV"
+
+      - name: Confirm on the issue that the CLA is signed
+        run: |
+          for branch in $(jq -r '.[]' <<< "$BRANCHES"); do
+            [[ "$branch" =~ ^(submission|withdrawal)/([0-9]+)- ]] || continue
+            issue=${BASH_REMATCH[2]}
+            # the status must be on the head of an open bot pull request
+            pr=$(gh pr list --repo "$GITHUB_REPOSITORY" --state open --head "$branch" --json number,headRefOid --jq ".[] | select(.headRefOid == \"$SHA\") | .number" | head -n 1)
+            if [ -z "$pr" ]; then echo "$branch: no open pull request at $SHA"; continue; fi
+            gh issue view "$issue" --repo "$GITHUB_REPOSITORY" --json state,author,comments > "$RUNNER_TEMP/issue.json" 2>/dev/null \
+              || { echo "issue #$issue not found"; continue; }
+            if [ "$(jq -r .state "$RUNNER_TEMP/issue.json")" != "OPEN" ]; then echo "issue #$issue is not open"; continue; fi
+            asked=$(jq --arg m "<!-- cla-pending:$pr -->" '[.comments[] | select(.body | contains($m))] | length' "$RUNNER_TEMP/issue.json")
+            told=$(jq --arg m "<!-- cla-signed:$pr -->" '[.comments[] | select(.body | contains($m))] | length' "$RUNNER_TEMP/issue.json")
+            if [ "$asked" = "0" ] || [ "$told" != "0" ]; then
+              echo "issue #$issue: signature not asked for pull request #$pr, or already confirmed"; continue
+            fi
+            author=$(jq -r .author.login "$RUNNER_TEMP/issue.json")
+            {
+              printf '✅ **CLA signed.** Thanks @%s: the Contributor License Agreement check on pull request #%s is green. The pull request is now ready for review and a maintainer will take it from here.\n\n' "$author" "$pr"
+              printf '<!-- cla-signed:%s -->\n' "$pr"
+            } > "$RUNNER_TEMP/signed.md"
+            gh issue comment "$issue" --repo "$GITHUB_REPOSITORY" --body-file "$RUNNER_TEMP/signed.md"
+          done

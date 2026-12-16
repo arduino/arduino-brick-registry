@@ -1,0 +1,242 @@
+# SPDX-FileCopyrightText: Copyright (C) Arduino s.r.l. and/or its affiliated companies
+#
+# SPDX-License-Identifier: MPL-2.0
+
+# Runs when a "Withdraw a brick version" issue is opened: checks that the
+# submitter is an owner of the namespace (bricks/<namespace>/OWNERS),
+# removes the version (or the whole brick) and opens the bot pull request.
+# Only the brick folder is committed: OWNERS stays, so a namespace left
+# without bricks remains reserved to its owners. Same rules
+# as submit.yml: the bot acts once per issue, a rejection closes the issue,
+# the pull request is never changed, closing the issue closes it, reopening
+# the issue closes it again.
+name: Withdraw
+
+on:
+  issues:
+    types: [opened]
+
+permissions: {} # none for GITHUB_TOKEN: the bot uses the App token
+
+# issue-lifecycle.yml runs in the same group: closing the issue cancels this run.
+concurrency:
+  group: withdrawal-${{ github.event.issue.number }}
+  cancel-in-progress: true
+
+env:
+  # "true": the repository is covered by CLA Assistant (cla-assistant.io) and
+  # its check is required to merge. CLA Assistant asks the author of the
+  # commits of a pull request, not who opened it: the bot always commits as
+  # the submitter (see the push step), so the check runs on every bot pull
+  # request, also after a new version of the CLA. The bot then reads the
+  # commit status CLA Assistant sets (CLA_STATUS) and, only when it is not
+  # green, gives the submitter the signing link on the issue; cla-signed.yml
+  # confirms there when it turns green. CLA Assistant ignores private
+  # repositories: leave "false" there.
+  CLA_ASSISTANT: "true"
+  # Context of the commit status CLA Assistant sets on the pull request
+  # (cla-signed.yml filters on the same name)
+  CLA_STATUS: license/cla
+
+jobs:
+  withdraw:
+    if: github.event.action == 'opened' && contains(github.event.issue.labels.*.name, 'withdrawal')
+    runs-on: ubuntu-latest
+    env:
+      ISSUE: ${{ github.event.issue.number }}
+      SUBMITTER: ${{ github.event.issue.user.login }}
+      # numeric id of the account: it identifies the owner of a namespace and, with the login, gives
+      # the noreply address of the commit author
+      SUBMITTER_ID: ${{ github.event.issue.user.id }}
+    steps:
+      - name: Mint the bot App token
+        id: app
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.BOT_APP_CLIENT_ID }}
+          private-key: ${{ secrets.BOT_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-issues: write
+          permission-pull-requests: write
+
+      - name: Use the bot token
+        env:
+          BOT_TOKEN: ${{ steps.app.outputs.token }}
+        run: echo "GH_TOKEN=$BOT_TOKEN" >> "$GITHUB_ENV"
+
+      - name: Stop if the issue is no longer open or already has a pull request
+        id: existing
+        run: |
+          # events can reach Actions late: act only on the live state of the issue
+          state=$(gh issue view "$ISSUE" --repo "$GITHUB_REPOSITORY" --json state --jq .state)
+          if [ "$state" != "OPEN" ]; then
+            echo "stop=closed" >> "$GITHUB_OUTPUT"
+            echo "issue #$ISSUE is $state: nothing to do"; exit 0
+          fi
+          open=$(gh pr list --repo "$GITHUB_REPOSITORY" --state open --json number,headRefName --jq ".[] | select(.headRefName | startswith(\"withdrawal/$ISSUE-\")) | .number" | head -n 1)
+          if [ -n "$open" ]; then
+            echo "stop=pr-open" >> "$GITHUB_OUTPUT"
+            gh issue comment "$ISSUE" --repo "$GITHUB_REPOSITORY" --body "Pull request #$open is already open for this issue and the bot does not change an open pull request. Close this issue to withdraw it, then open a new withdrawal."
+            exit 0
+          fi
+          echo "stop=" >> "$GITHUB_OUTPUT"
+
+      - name: Acknowledge the withdrawal
+        if: steps.existing.outputs.stop == ''
+        run: |
+          {
+            printf '👋 Thanks @%s, your withdrawal was received.\n\n' "$SUBMITTER"
+            printf 'The bot is now running the checks (brick, version and namespace ownership). It usually takes a couple of minutes.\n\n'
+            printf 'Wait for the next comment here: it will either link the pull request for the review, or explain why the withdrawal was rejected.\n'
+          } > "$RUNNER_TEMP/ack.md"
+          gh issue comment "$ISSUE" --repo "$GITHUB_REPOSITORY" --body-file "$RUNNER_TEMP/ack.md"
+
+      - uses: actions/checkout@v7
+        if: steps.existing.outputs.stop == ''
+        with:
+          token: ${{ steps.app.outputs.token }}
+          fetch-depth: 0
+
+      - uses: actions/setup-python@v7
+        if: steps.existing.outputs.stop == ''
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        if: steps.existing.outputs.stop == ''
+        run: python -m pip install --quiet "pyyaml==6.0.2"
+
+      - name: Save the issue body
+        if: steps.existing.outputs.stop == ''
+        env:
+          ISSUE_BODY: ${{ github.event.issue.body }}
+        run: printf '%s\n' "$ISSUE_BODY" > "$RUNNER_TEMP/issue-body.md"
+
+      - name: Check the owner and update the manifest
+        id: check
+        if: steps.existing.outputs.stop == ''
+        run: >
+          python .github/scripts/withdraw.py
+          --body-file "$RUNNER_TEMP/issue-body.md"
+          --submitter "$SUBMITTER"
+          --submitter-id "$SUBMITTER_ID"
+          --issue "$ISSUE"
+
+      - name: Report a rejected withdrawal and close the issue
+        if: steps.existing.outputs.stop == '' && steps.check.outputs.ok != 'true'
+        env:
+          REASON: ${{ steps.check.outputs.reason }}
+        run: |
+          gh issue comment "$ISSUE" --repo "$GITHUB_REPOSITORY" --body "$(printf '❌ **Withdrawal rejected:** %s\n\nThis issue is closed. Open a new one if something was wrong in the form.\n\n_Run: %s/actions/runs/%s_' "$REASON" "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" "$GITHUB_RUN_ID")"
+          gh issue close "$ISSUE" --repo "$GITHUB_REPOSITORY" --reason "not planned"
+          echo "::error::$REASON"
+          exit 1
+
+      - name: Set the issue title and append the immutability note
+        if: steps.existing.outputs.stop == ''
+        env:
+          TITLE: ${{ steps.check.outputs.pr_title }}
+        run: |
+          {
+            cat "$RUNNER_TEMP/issue-body.md"
+            printf '\n---\n\n> @%s the bot has processed this withdrawal and will not read this issue again. To change it, close this issue (its pull request closes with it) and open a new one.\n' "$SUBMITTER"
+          } > "$RUNNER_TEMP/issue-body-noted.md"
+          gh issue edit "$ISSUE" --repo "$GITHUB_REPOSITORY" --title "[withdrawal] $TITLE" --body-file "$RUNNER_TEMP/issue-body-noted.md"
+
+      - name: Push the withdrawal branch
+        id: push
+        if: steps.existing.outputs.stop == ''
+        env:
+          APP_SLUG: ${{ steps.app.outputs.app-slug }}
+          BRANCH: ${{ steps.check.outputs.branch }}
+          BRICK_DIR: ${{ steps.check.outputs.brick_dir }}
+          TITLE: ${{ steps.check.outputs.pr_title }}
+        run: |
+          # committer = the bot App, with the noreply address GitHub links to it
+          bot="${APP_SLUG}[bot]"
+          bot_id=$(gh api "/users/$bot" --jq .id)
+          git config user.name "$bot"
+          git config user.email "$bot_id+$bot@users.noreply.github.com"
+          git checkout -B "$BRANCH"
+          git add -A "$BRICK_DIR"
+          # Author = the submitter, committer = the bot. CLA Assistant asks the
+          # commit author for the CLA, so every commit of the pull request must
+          # be authored by the submitter; the noreply address built from the
+          # numeric id is how GitHub links the commit to the account.
+          author="$SUBMITTER <$SUBMITTER_ID+$SUBMITTER@users.noreply.github.com>"
+          git commit --author "$author" -m "$TITLE" -m "Withdrawal #$ISSUE by @$SUBMITTER"
+          git push --force origin "$BRANCH"
+          # CLA Assistant can ask the submitter only if GitHub linked the commit to the account
+          linked=$(gh api "repos/$GITHUB_REPOSITORY/commits/$(git rev-parse HEAD)" --jq '.author.login // ""' || echo "")
+          if [ "${linked,,}" = "${SUBMITTER,,}" ]; then
+            echo "author_linked=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "author_linked=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::the commit is not linked to @$SUBMITTER (GitHub reports '${linked:-no account}'): the CLA check cannot identify the submitter"
+          fi
+
+      - name: Open the pull request
+        if: steps.existing.outputs.stop == ''
+        env:
+          BRANCH: ${{ steps.check.outputs.branch }}
+          TITLE: ${{ steps.check.outputs.pr_title }}
+          SUMMARY: ${{ steps.check.outputs.summary }}
+          AUTHOR_LINKED: ${{ steps.push.outputs.author_linked }}
+        run: |
+          {
+            # the summary starts with the "Requested by" header line
+            printf '%s\n' "$SUMMARY"
+            # closing keyword: merging the pull request closes the issue
+            printf '\n---\n\nThis PR closes #%s\n' "$ISSUE"
+          } > "$RUNNER_TEMP/pr-body.md"
+          pr_url=$(gh pr create --repo "$GITHUB_REPOSITORY" --base main --head "$BRANCH" --title "$TITLE" --body-file "$RUNNER_TEMP/pr-body.md")
+          number=${pr_url##*/}
+          gh api -X POST "repos/$GITHUB_REPOSITORY/issues/$number/labels" -f 'labels[]=withdrawal' --silent \
+            || echo "::warning::could not add the withdrawal label to pull request #$number"
+          # the review checklist is the first comment of the pull request, not part of its body
+          gh pr comment "$number" --repo "$GITHUB_REPOSITORY" --body-file REVIEW_CHECKLIST_WITHDRAWAL.md \
+            || echo "::warning::could not post the review checklist on pull request #$number"
+          if [ "$AUTHOR_LINKED" != "true" ]; then
+            gh pr comment "$number" --repo "$GITHUB_REPOSITORY" --body "$(printf '⚠️ **CLA check:** GitHub did not link the commit of this pull request to @%s, so the CLA check cannot identify who must sign. Do not merge before a maintainer has verified the CLA signature of the requester by hand.' "$SUBMITTER")" \
+              || echo "::warning::could not post the CLA warning on pull request #$number"
+          fi
+          # Lock the conversation: only maintainers comment and review on the pull
+          # request, the requester talks with them on the issue. After the comments
+          # above: a locked conversation refuses the ones of the bot too
+          gh api -X PUT "repos/$GITHUB_REPOSITORY/issues/$number/lock" --silent \
+            || gh pr comment "$number" --repo "$GITHUB_REPOSITORY" --body "⚠️ **The bot could not lock this conversation.** Lock it by hand (Lock conversation, in the sidebar): comments and reviews here are for maintainers only." \
+            || echo "::warning::could not lock pull request #$number"
+          # The signing link goes to the requester only when the CLA check is not green.
+          # CLA Assistant sets its status a few seconds after the pull request is
+          # opened: wait for it, up to a minute. No status in time counts as not
+          # signed: the check is required to merge either way.
+          cla=""
+          if [ "$CLA_ASSISTANT" = "true" ]; then
+            sha=$(git rev-parse HEAD)
+            for _ in $(seq 1 12); do
+              cla=$(gh api "repos/$GITHUB_REPOSITORY/commits/$sha/statuses" --jq "[.[] | select(.context == \"$CLA_STATUS\")][0].state // \"\"" || echo "")
+              [ -n "$cla" ] && break
+              sleep 5
+            done
+            echo "CLA status after the wait: '${cla:-none}'"
+          fi
+          {
+            if [ "$CLA_ASSISTANT" = "true" ] && [ "$cla" != "success" ]; then
+              printf '⚠️ **Checks passed, one step left: sign the Arduino CLA.** Pull request %s is open for **%s**, and a maintainer will review it once you have signed the Contributor License Agreement.\n\n' "$pr_url" "$TITLE"
+              printf '📝 [Read and sign the CLA here](https://cla-assistant.io/%s?pullRequest=%s): it takes one click, once. The bot confirms here as soon as the check on the pull request turns green.\n\n' "$GITHUB_REPOSITORY" "$number"
+              # read by cla-signed.yml: this issue waits for the confirmation
+              printf '<!-- cla-pending:%s -->\n\n' "$number"
+            elif [ "$CLA_ASSISTANT" = "true" ]; then
+              printf '✅ **Checks passed.** Pull request %s is open for **%s** and your Arduino CLA signature is on record: a maintainer will review it there.\n\n' "$pr_url" "$TITLE"
+            else
+              printf '✅ **Checks passed.** Pull request %s is open for **%s**: a maintainer will review it there.\n\n' "$pr_url" "$TITLE"
+            fi
+            printf 'The withdrawal is what the bot read when this issue was opened: later edits to this issue and artifacts added to it are ignored.\n\n'
+            printf 'Questions for the maintainers? Ask them here, in the comments: the pull request is open to maintainers only. To change the withdrawal, close this issue (the pull request closes with it) and open a new one.\n'
+          } > "$RUNNER_TEMP/opened.md"
+          gh issue comment "$ISSUE" --repo "$GITHUB_REPOSITORY" --body-file "$RUNNER_TEMP/opened.md"
+
+      - name: Report a bot failure after the checks passed
+        if: failure() && steps.check.outputs.ok == 'true'
+        run: |
+          gh issue comment "$ISSUE" --repo "$GITHUB_REPOSITORY" --body "$(printf '⚠️ **The checks passed but the bot failed** while pushing the branch or opening the pull request. Nothing to fix on your side: a maintainer will re-run the job.\n\n_Run: %s/actions/runs/%s_' "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" "$GITHUB_RUN_ID")"

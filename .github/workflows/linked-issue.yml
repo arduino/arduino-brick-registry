@@ -1,0 +1,52 @@
+# SPDX-FileCopyrightText: Copyright (C) Arduino s.r.l. and/or its affiliated companies
+#
+# SPDX-License-Identifier: MPL-2.0
+
+# The reverse of the close jobs in submit.yml and withdraw.yml: when a bot pull
+# request (branch submission/<issue>-* or withdrawal/<issue>-*) is closed
+# without merging, for example by a maintainer, the issue it tracks is closed
+# too. A merged pull request closes its issue through the "closes #<issue>"
+# footer of its body.
+name: Linked issue
+
+on:
+  pull_request:
+    types: [closed]
+
+permissions: {} # none for GITHUB_TOKEN: the bot uses the App token
+
+jobs:
+  close-issue:
+    if: >
+      github.event.pull_request.merged == false &&
+      (startsWith(github.event.pull_request.head.ref, 'submission/') || startsWith(github.event.pull_request.head.ref, 'withdrawal/'))
+    runs-on: ubuntu-latest
+    env:
+      HEAD_REF: ${{ github.event.pull_request.head.ref }}
+      PR: ${{ github.event.pull_request.number }}
+      CLOSER: ${{ github.event.sender.login }}
+    steps:
+      - name: Mint the bot App token
+        id: app
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.BOT_APP_CLIENT_ID }}
+          private-key: ${{ secrets.BOT_APP_PRIVATE_KEY }}
+          permission-issues: write
+
+      - name: Use the bot token
+        env:
+          BOT_TOKEN: ${{ steps.app.outputs.token }}
+        run: echo "GH_TOKEN=$BOT_TOKEN" >> "$GITHUB_ENV"
+
+      - name: Close the issue the pull request tracks
+        run: |
+          # submission/<issue>-<ns>-<brick>-<version> or withdrawal/<issue>-<ns>-<brick>[-<version>]
+          issue=${HEAD_REF#*/}; issue=${issue%%-*}
+          state=$(gh issue view "$issue" --repo "$GITHUB_REPOSITORY" --json state --jq .state 2>/dev/null || echo "")
+          if [ "$state" = "OPEN" ]; then
+            gh issue close "$issue" --repo "$GITHUB_REPOSITORY" --reason "not planned" \
+              --comment "Pull request #$PR was closed by @$CLOSER without merging. To try again, open a new issue."
+          else
+            echo "issue #$issue is not open ($state): nothing to do"
+          fi

@@ -1,0 +1,121 @@
+# SPDX-FileCopyrightText: Copyright (C) Arduino s.r.l. and/or its affiliated companies
+#
+# SPDX-License-Identifier: MPL-2.0
+
+# Every night, checks that the bricks of the registry can still be downloaded
+# without credentials, as arduino-app-cli does on a board: the repository of
+# each brick (brick_repo) and the zip of each version (url, with the size and
+# the SHA-256 the manifest records: every zip is downloaded).
+# What is found is reported to the maintainers in one issue, labelled
+# `availability`, that the bot keeps up to date:
+#
+# - something found and no open report: the issue is opened;
+# - something found and a report open: its description is rewritten, and a
+#   comment lists what was not there the night before (the comment is what
+#   notifies, an edit does not);
+# - nothing left: the report is closed with a comment.
+#
+# The report has two tables: not available (GitHub says the repository or the
+# zip is not there, or the zip changed) and not verified (no verdict: timeout,
+# server error, rate limit).
+#
+# The bot never touches a manifest: withdrawing a version stays a decision of
+# its author or of a maintainer. The report tells for how many runs in a row
+# each entry was seen, to tell an outage (one night) from a repository made
+# private or deleted, a deleted release or a replaced zip (it stays). When
+# GitHub itself does not answer, the run reports nothing.
+#
+# Run by hand (workflow_dispatch) to check at once.
+name: Availability
+
+on:
+  schedule:
+    - cron: "17 2 * * *"
+  workflow_dispatch:
+
+permissions: {} # none for GITHUB_TOKEN: the bot uses the App token
+
+concurrency:
+  group: availability
+  cancel-in-progress: false
+
+env:
+  LABEL: availability
+  TITLE: Bricks not available for download
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Mint the bot App token
+        id: app
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.BOT_APP_CLIENT_ID }}
+          private-key: ${{ secrets.BOT_APP_PRIVATE_KEY }}
+          permission-contents: read
+          permission-issues: write
+
+      - name: Use the bot token
+        env:
+          BOT_TOKEN: ${{ steps.app.outputs.token }}
+        run: echo "GH_TOKEN=$BOT_TOKEN" >> "$GITHUB_ENV"
+
+      - uses: actions/checkout@v7
+        with:
+          token: ${{ steps.app.outputs.token }}
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+
+      - name: Install dependencies
+        run: python -m pip install --quiet "pyyaml==6.0.2"
+
+      - name: Find the open report
+        id: open
+        run: |
+          number=$(gh issue list --repo "$GITHUB_REPOSITORY" --label "$LABEL" --state open --json number --jq '.[0].number // ""' || echo "")
+          echo "number=$number" >> "$GITHUB_OUTPUT"
+          : > "$RUNNER_TEMP/previous.md"
+          if [ -n "$number" ]; then
+            gh issue view "$number" --repo "$GITHUB_REPOSITORY" --json body --jq .body > "$RUNNER_TEMP/previous.md"
+          fi
+
+      # No token here: the check must see what an anonymous download sees
+      - name: Check the repositories and the zips
+        id: check
+        env:
+          GH_TOKEN: ""
+        run: |
+          python .github/scripts/check_availability.py \
+            --bricks-dir bricks \
+            --previous "$RUNNER_TEMP/previous.md" \
+            --report "$RUNNER_TEMP/report.md"
+
+      - name: Report to the maintainers
+        if: steps.check.outputs.reachable == 'true'
+        env:
+          NUMBER: ${{ steps.open.outputs.number }}
+          UNAVAILABLE: ${{ steps.check.outputs.unavailable }}
+          UNVERIFIED: ${{ steps.check.outputs.unverified }}
+          NEW: ${{ steps.check.outputs.new }}
+        run: |
+          if [ "$UNAVAILABLE" = "0" ] && [ "$UNVERIFIED" = "0" ]; then
+            if [ -n "$NUMBER" ]; then
+              gh issue close "$NUMBER" --repo "$GITHUB_REPOSITORY" --reason completed \
+                --comment "✅ Every brick of the registry is available and verified as of this check: closing the report."
+            fi
+            echo "nothing to report"; exit 0
+          fi
+          gh label create "$LABEL" --repo "$GITHUB_REPOSITORY" --color d93f0b \
+            --description "Bricks of the registry that cannot be downloaded" 2>/dev/null || true
+          if [ -z "$NUMBER" ]; then
+            gh issue create --repo "$GITHUB_REPOSITORY" --title "$TITLE" --label "$LABEL" --body-file "$RUNNER_TEMP/report.md"
+          else
+            gh issue edit "$NUMBER" --repo "$GITHUB_REPOSITORY" --body-file "$RUNNER_TEMP/report.md"
+            if [ -n "$NEW" ]; then
+              printf '⚠️ **New since the previous check:**\n\n%s\n' "$NEW" > "$RUNNER_TEMP/comment.md"
+              gh issue comment "$NUMBER" --repo "$GITHUB_REPOSITORY" --body-file "$RUNNER_TEMP/comment.md"
+            fi
+          fi
