@@ -1,0 +1,19 @@
+# Written by the registry bot from the submitted zip. Do not edit by hand.
+id: fedemic:plant
+name: Plant
+category: miscellaneous
+author: Federico Micelli
+brick_repo: https://github.com/fedemic/plant-brick
+versions:
+- version: 2.1.0
+  description: Reminds you to water your plant.
+  license: MIT
+  url: https://github.com/fedemic/plant-brick/releases/download/2.1.0/plant-2.1.0.zip
+  sha256: d9ce13299739b39e90b2dbde2c5c593cb4092609cd8910123f4dbe61a96618fd
+  size: 4872
+  supported_boards:
+  - unoq
+  - ventunoq
+  author_handle: fedemic
+  submission_id: 1
+  submit_timestamp: '2026-12-17T15:39:14Z'
