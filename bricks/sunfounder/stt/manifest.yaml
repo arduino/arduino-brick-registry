@@ -1,0 +1,19 @@
+# Written by the registry bot from the submitted zip. Do not edit by hand.
+id: sunfounder:stt
+name: SunFounder STT
+category: audio
+author: SunFounder
+brick_repo: https://github.com/sunfounder/sunfounder-stt-brick
+versions:
+- version: 1.0.2
+  description: Local and online speech-to-text for Arduino UNO Q using Whisper.
+  license: MIT
+  url: https://github.com/sunfounder/sunfounder-stt-brick/releases/download/1.0.2/stt-1.0.2.zip
+  sha256: 1af2b64f5d39e8950b71f08087735988aeb390f534b6731c9dc1da41c8a245bf
+  size: 22364
+  min_app_cli: 0.15.0
+  supported_boards:
+  - unoq
+  author_handle: cavonlee
+  submission_id: 5
+  submit_timestamp: '2026-12-21T08:01:42Z'
