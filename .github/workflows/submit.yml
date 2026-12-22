@@ -256,6 +256,10 @@ jobs:
           # the review checklist is the first comment of the pull request, not part of its body
           gh pr comment "$number" --repo "$GITHUB_REPOSITORY" --body-file REVIEW_CHECKLIST.md \
             || echo "::warning::could not post the review checklist on pull request #$number"
+          # where to find the index pr-index.yml publishes for this pull request
+          sed "s/{PR}/$number/g" REVIEW_INDEX.md > "$RUNNER_TEMP/review-index.md"
+          gh pr comment "$number" --repo "$GITHUB_REPOSITORY" --body-file "$RUNNER_TEMP/review-index.md" \
+            || echo "::warning::could not post the test index on pull request #$number"
           if [ "$AUTHOR_LINKED" != "true" ]; then
             gh pr comment "$number" --repo "$GITHUB_REPOSITORY" --body "$(printf '⚠️ **CLA check:** GitHub did not link the commit of this pull request to @%s, so the CLA check cannot identify who must sign. Do not merge before a maintainer has verified the CLA signature of the submitter by hand.' "$SUBMITTER")" \
               || echo "::warning::could not post the CLA warning on pull request #$number"
