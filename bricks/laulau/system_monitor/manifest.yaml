@@ -1,0 +1,21 @@
+# Written by the registry bot from the submitted zip. Do not edit by hand.
+id: laulau:system_monitor
+name: System Monitor
+category: miscellaneous
+author: l.khiati
+brick_repo: https://github.com/laulau/system-monitor-brick
+versions:
+- version: 1.0.0
+  description: 'Live system metrics of the board: per-core CPU, memory, temperatures, GPU, NPU, network, disks, processes
+    and firmware versions.'
+  license: MPL-2.0
+  url: https://github.com/laulau/system-monitor-brick/releases/download/1.0.0/system_monitor-1.0.0.zip
+  sha256: b890e1c095c67406ac8cd9e7536cf518c9d13c9adc778297af3f9ae24ffcf38c
+  size: 626282
+  min_app_cli: 0.15.0
+  supported_boards:
+  - unoq
+  - ventunoq
+  author_handle: laulau
+  submission_id: 21
+  submit_timestamp: '2026-12-22T23:30:03Z'
