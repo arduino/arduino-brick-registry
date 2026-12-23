@@ -4,10 +4,11 @@
 
 # Publishes, for every open submission pull request, the index the registry would
 # have after merging it, so that a maintainer can try the brick on a board before
-# the merge. The index is not signed and is only for tests. It is an asset of the
-# prerelease pr-index-<number>, in the two formats arduino-app-cli reads: plain
-# JSON (up to 0.15.0-rc.3) and tar.bz2 (later versions). The prerelease and its
-# tag are deleted when the pull request is closed, merged or not.
+# the merge. The index is not signed and is only for tests. It is published as the
+# prerelease pr-index-<number>, with two assets: brick-index.tar.bz2, the archive
+# arduino-app-cli downloads, and brick-index.json, the same index to read as it
+# is. The prerelease and its tag are deleted when the pull request is closed,
+# merged or not.
 #
 # The job looks at the state of the pull request, not at the event: a run by hand
 # publishes the index of an open pull request again, on the current main, and
