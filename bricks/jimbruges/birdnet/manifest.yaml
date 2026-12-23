@@ -1,0 +1,19 @@
+# Written by the registry bot from the submitted zip. Do not edit by hand.
+id: jimbruges:birdnet
+name: BirdNET Bird Identification
+category: audio
+author: Jim Bruges
+brick_repo: https://github.com/jimbruges/birdnet-brick
+versions:
+- version: 1.0.0
+  description: Identifies bird species from live microphone audio, on-device, with the BirdNET V2.4 model (6522 classes).
+  license: MPL-2.0
+  url: https://github.com/jimbruges/birdnet-brick/releases/download/1.0.0/birdnet-1.0.0.zip
+  sha256: d4af89e232bc54e8c901673964d4b1737a42f9b3c316b4b7b2cc0dff025858a6
+  size: 21370
+  supported_boards:
+  - unoq
+  - ventunoq
+  author_handle: jimbruges
+  submission_id: 11
+  submit_timestamp: '2026-12-21T09:58:17Z'
