@@ -1,0 +1,106 @@
+# SPDX-FileCopyrightText: Copyright (C) Arduino s.r.l. and/or its affiliated companies
+#
+# SPDX-License-Identifier: MPL-2.0
+
+# Publishes, for every open submission pull request, the index the registry would
+# have after merging it, so that a maintainer can try the brick on a board before
+# the merge. The index is not signed and is only for tests. It is published as the
+# prerelease pr-index-<number>, with two assets: brick-index.tar.bz2, the archive
+# arduino-app-cli downloads, and brick-index.json, the same index to read as it
+# is. The prerelease and its tag are deleted when the pull request is closed,
+# merged or not.
+#
+# The job looks at the state of the pull request, not at the event: a run by hand
+# publishes the index of an open pull request again, on the current main, and
+# deletes what a closed one left behind.
+name: Pull request index
+
+on:
+  # Not pull_request: it does not run when the pull request has a conflict, and the
+  # prerelease would outlive it. Nothing of the pull request is executed: the
+  # scripts are the ones of main, which only read the manifests of the bricks.
+  pull_request_target:
+    types: [opened, synchronize, reopened, closed]
+  workflow_dispatch:
+    inputs:
+      pr:
+        description: Number of the pull request
+        type: number
+        required: true
+
+permissions: {}
+
+# One run at a time per pull request. A run is never cancelled halfway: the one of
+# the closed event waits for the publication, then deletes it.
+concurrency:
+  group: pr-index-${{ github.event.pull_request.number || inputs.pr }}
+  cancel-in-progress: false
+
+jobs:
+  pr-index:
+    if: >
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.pull_request.head.repo.full_name == github.repository &&
+      startsWith(github.event.pull_request.head.ref, 'submission/'))
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # the prerelease and its tag
+      pull-requests: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      PR: ${{ github.event.pull_request.number || inputs.pr }}
+      TAG: pr-index-${{ github.event.pull_request.number || inputs.pr }}
+    steps:
+      - name: Read the state of the pull request
+        id: pr
+        run: |
+          # only an open pull request on a submission branch, never one from a fork
+          publish=$(gh pr view "$PR" --json state,isCrossRepository,headRefName \
+            --jq '.state == "OPEN" and (.isCrossRepository | not) and (.headRefName | startswith("submission/"))')
+          echo "Publish the index of #$PR: $publish"
+          echo "publish=$publish" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@v7
+        if: steps.pr.outputs.publish == 'true'
+        with:
+          ref: main
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/setup-python@v7
+        if: steps.pr.outputs.publish == 'true'
+        with:
+          python-version: "3.12"
+
+      - name: Build the index of main with the pull request merged
+        if: steps.pr.outputs.publish == 'true'
+        run: |
+          python -m pip install --quiet "pyyaml==6.0.2"
+          git fetch --quiet origin "refs/pull/$PR/head"
+          # the merge is computed without touching the checkout: only bricks/ is taken from it
+          if ! tree=$(git merge-tree --write-tree HEAD FETCH_HEAD); then
+            echo "::error::#$PR has a conflict with main: solve it, then run this workflow by hand"
+            exit 1
+          fi
+          mkdir "$RUNNER_TEMP/merged" "$RUNNER_TEMP/index"
+          git archive "$tree" bricks | tar -x -C "$RUNNER_TEMP/merged"
+          python .github/scripts/build_index.py --bricks-dir "$RUNNER_TEMP/merged/bricks" --out "$RUNNER_TEMP/index/brick-index.json"
+          tar -C "$RUNNER_TEMP/index" -cjf "$RUNNER_TEMP/index/brick-index.tar.bz2" brick-index.json
+
+      - name: Delete the prerelease and its tag
+        run: |
+          exists=$(gh release list --limit 1000 --json tagName --jq "any(.[]; .tagName == \"$TAG\")")
+          if [ "$exists" = "true" ]; then
+            gh release delete "$TAG" --cleanup-tag --yes
+          else
+            echo "no prerelease $TAG: nothing to delete"
+          fi
+
+      - name: Publish the prerelease
+        if: steps.pr.outputs.publish == 'true'
+        run: |
+          gh release create "$TAG" --target main --prerelease --latest=false \
+            --title "Test index of pull request #$PR" \
+            --notes "The registry as it would be after merging #$PR. Not signed, only for tests: deleted when the pull request is closed. How to use it: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/blob/main/REVIEW_CHECKLIST.md#try-it-on-a-board" \
+            "$RUNNER_TEMP/index/brick-index.json" "$RUNNER_TEMP/index/brick-index.tar.bz2"
