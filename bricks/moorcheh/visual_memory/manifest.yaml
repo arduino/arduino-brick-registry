@@ -1,0 +1,22 @@
+# Written by the registry bot from the submitted zip. Do not edit by hand.
+id: moorcheh:visual_memory
+name: Visual Memory
+category: video
+author: Moorcheh AI
+brick_repo: https://github.com/moorcheh-ai/visual-memory-inventory
+versions:
+- version: 1.0.1
+  description: 'On-device face recognition and object/shelf recognition powered by Moorcheh Edge.
+
+    Runs local vector search for known people and enrolled products from a USB camera,
+
+    with event callbacks for access decisions and shelf guidance.'
+  license: MIT
+  url: https://github.com/moorcheh-ai/visual-memory-inventory/releases/download/1.0.1/visual_memory-1.0.1.zip
+  sha256: 3b7e7e10caf93100b3163b2e7120d20148a3797c5625e1591617d5071c98765b
+  size: 732669
+  supported_boards:
+  - ventunoq
+  author_handle: Neelpatel1604
+  submission_id: 24
+  submit_timestamp: '2026-12-23T01:57:11Z'
