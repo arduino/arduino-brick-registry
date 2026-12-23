@@ -1,0 +1,20 @@
+# Written by the registry bot from the submitted zip. Do not edit by hand.
+id: jimbruges:thermal_printer
+name: Thermal Printer (ESC/POS)
+category: miscellaneous
+author: Jim Bruges
+brick_repo: https://github.com/jimbruges/thermal-printer-brick
+versions:
+- version: 1.0.0
+  description: Prints images and text on an ESC/POS thermal receipt printer, over the MCU's UART or USB, from a background
+    queue.
+  license: MPL-2.0
+  url: https://github.com/jimbruges/thermal-printer-brick/releases/download/1.0.0/thermal_printer-1.0.0.zip
+  sha256: 27e200eb823c04b36029291635741ebfd2cba9ff4e0756fc93128024d23888d9
+  size: 22282
+  supported_boards:
+  - unoq
+  - ventunoq
+  author_handle: jimbruges
+  submission_id: 13
+  submit_timestamp: '2026-12-21T09:59:19Z'
