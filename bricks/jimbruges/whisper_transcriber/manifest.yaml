@@ -1,0 +1,19 @@
+# Written by the registry bot from the submitted zip. Do not edit by hand.
+id: jimbruges:whisper_transcriber
+name: Whisper Transcriber (CPU)
+category: audio
+author: Jim Bruges
+brick_repo: https://github.com/jimbruges/whisper-transcriber-brick
+versions:
+- version: 1.0.0
+  description: Offline speech-to-text on the UNO Q CPU with Whisper (faster-whisper, int8), no NPU needed.
+  license: MPL-2.0
+  url: https://github.com/jimbruges/whisper-transcriber-brick/releases/download/1.0.0/whisper_transcriber-1.0.0.zip
+  sha256: 463f773d9f370d40d81e20a040ab6ee83e44ec52e9274b2e56d921c6cc5499db
+  size: 14581
+  supported_boards:
+  - unoq
+  - ventunoq
+  author_handle: jimbruges
+  submission_id: 9
+  submit_timestamp: '2026-12-21T09:54:55Z'
