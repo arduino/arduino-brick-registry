@@ -1,0 +1,19 @@
+# Written by the registry bot from the submitted zip. Do not edit by hand.
+id: sunfounder:tts
+name: SunFounder TTS
+category: audio
+author: SunFounder
+brick_repo: https://github.com/sunfounder/sunfounder-tts-brick
+versions:
+- version: 0.1.1
+  description: Text-to-speech for Arduino UNO Q with EdgeTTS and offline espeak playback through the board speaker.
+  license: MIT
+  url: https://github.com/sunfounder/sunfounder-tts-brick/releases/download/0.1.1/tts-0.1.1.zip
+  sha256: 6f6eafc714ec8b0f56074f8125d0d3624b46a750b0258e19d1ef8b810eaeebd4
+  size: 16815
+  min_app_cli: 0.15.0
+  supported_boards:
+  - unoq
+  author_handle: cavonlee
+  submission_id: 28
+  submit_timestamp: '2026-12-23T07:00:42Z'
