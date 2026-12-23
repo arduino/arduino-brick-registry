@@ -87,7 +87,6 @@ jobs:
           git archive "$tree" bricks | tar -x -C "$RUNNER_TEMP/merged"
           python .github/scripts/build_index.py --bricks-dir "$RUNNER_TEMP/merged/bricks" --out "$RUNNER_TEMP/index/brick-index.json"
           tar -C "$RUNNER_TEMP/index" -cjf "$RUNNER_TEMP/index/brick-index.tar.bz2" brick-index.json
-          sed "s/{PR}/$PR/g" REVIEW_INDEX.md | tee "$RUNNER_TEMP/notes.md" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Delete the prerelease and its tag
         run: |
@@ -102,5 +101,6 @@ jobs:
         if: steps.pr.outputs.publish == 'true'
         run: |
           gh release create "$TAG" --target main --prerelease --latest=false \
-            --title "Test index of pull request #$PR" --notes-file "$RUNNER_TEMP/notes.md" \
+            --title "Test index of pull request #$PR" \
+            --notes "The registry as it would be after merging #$PR. Not signed, only for tests: deleted when the pull request is closed. How to use it: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/blob/main/REVIEW_CHECKLIST.md#try-it-on-a-board" \
             "$RUNNER_TEMP/index/brick-index.json" "$RUNNER_TEMP/index/brick-index.tar.bz2"
