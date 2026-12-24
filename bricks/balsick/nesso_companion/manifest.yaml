@@ -1,0 +1,18 @@
+# Written by the registry bot from the submitted zip. Do not edit by hand.
+id: balsick:nesso_companion
+name: Nesso N1 Companion
+category: miscellaneous
+author: Enrico Balsamo, Pierluigi Vona
+brick_repo: https://github.com/balsick/nesson1-applab-companion
+versions:
+- version: 1.0.0
+  description: Turns an Arduino Nesso N1 into a wireless companion for your app, with its sensors, buttons, Modulinos and
+    a dashboard on its screen.
+  license: MIT
+  url: https://github.com/balsick/nesson1-applab-companion/releases/download/1.0.0/nesso_companion-1.0.0.zip
+  sha256: 348afdb28d69b89d6b66183d874bd91dc0e2fab992fb742087ed8cd6e0e3dc35
+  size: 1471902
+  min_app_cli: 0.15.0
+  author_handle: balsick
+  submission_id: 34
+  submit_timestamp: '2026-12-24T10:21:47Z'
