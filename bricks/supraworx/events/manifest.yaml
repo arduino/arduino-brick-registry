@@ -1,0 +1,16 @@
+# Written by the registry bot from the submitted zip. Do not edit by hand.
+id: supraworx:events
+name: SupraWorx Events
+category: miscellaneous
+author: SupraTix GmbH
+brick_repo: https://github.com/Supratix/supraworx-arduino-brick
+versions:
+- version: 0.1.0
+  description: Sends explicitly queued sensor measurements and experiment steps to a tenant-scoped SupraWorx endpoint.
+  license: MIT
+  url: https://github.com/Supratix/supraworx-arduino-brick/releases/download/0.1.0/events-0.1.0.zip
+  sha256: a3d5864defbb35b448d657be0a71cde5b2d611362d1ae6f4c73adab61d2e3c42
+  size: 10472
+  author_handle: tobiasgoecke
+  submission_id: 36
+  submit_timestamp: '2026-12-28T17:05:42Z'
