@@ -1,0 +1,19 @@
+# Written by the registry bot from the submitted zip. Do not edit by hand.
+id: qcar:llm_demo
+name: Qcar Cloud LLM Demo
+category: miscellaneous
+author: 4nana1
+brick_repo: https://github.com/4nana1/qcar-robot-libs
+versions:
+- version: 1.0.0
+  description: Voice, chat and robot-control core for the Qcar Cloud LLM Demo.
+  license: MIT
+  url: https://github.com/4nana1/qcar-robot-libs/releases/download/1.0.0/llm_demo-1.0.0.zip
+  sha256: 20463ffeb46daa941552b08f5a3e59995d907ed3b65d399af37bbd09c00977f3
+  size: 171226
+  min_app_cli: 0.15.0
+  supported_boards:
+  - unoq
+  author_handle: 4nana1
+  submission_id: 39
+  submit_timestamp: '2026-12-30T01:40:33Z'
